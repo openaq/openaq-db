@@ -665,41 +665,36 @@ $$ LANGUAGE SQL;
 -- END;
 -- $$ LANGUAGE plpgsql;
 
-
-CREATE OR REPLACE PROCEDURE update_cached_tables() AS $$
+CREATE OR REPLACE PROCEDURE update_cached_tables(
+    views TEXT[] DEFAULT ARRAY[
+        'locations_view_cached',
+        'locations_manufacturers_cached',
+        'locations_latest_measurements_cached',
+        'countries_view_cached',
+        'providers_view_cached',
+        'parameters_view_cached'
+    ],
+    use_concurrently BOOLEAN DEFAULT FALSE
+)
+LANGUAGE plpgsql AS $$
 DECLARE
+    view_name TEXT;
+    concurrent_clause TEXT := '';
+    start_ts timestamptz;
 BEGIN
-    RAISE NOTICE 'REFRESHING locations_view_cached';
-    REFRESH MATERIALIZED VIEW locations_view_cached;
-    COMMIT;
-    PERFORM log_performance('update-locations-view', CURRENT_TIMESTAMP);
-    ----------------------------------------
-    RAISE NOTICE 'REFRESHING locations_manufacturers_cached';
-    REFRESH MATERIALIZED VIEW locations_manufacturers_cached;
-    COMMIT;
-    PERFORM log_performance('update-locations-manufacturers', CURRENT_TIMESTAMP);
-    ----------------------------------------
-    RAISE NOTICE 'REFRESHING locations_latest_measurements_cached';
-    REFRESH MATERIALIZED VIEW locations_latest_measurements_cached;
-    COMMIT;
-    PERFORM log_performance('update-locations-latest-measurements-view', CURRENT_TIMESTAMP);
-    ----------------------------------------
-    RAISE NOTICE 'REFRESHING countries_view_cached';
-    REFRESH MATERIALIZED VIEW countries_view_cached;
-    COMMIT;
-    PERFORM log_performance('update-countries-view', CURRENT_TIMESTAMP);
-    ----------------------------------------
-    RAISE NOTICE 'REFRESHING providers_view_cached';
-    REFRESH MATERIALIZED VIEW providers_view_cached;
-    COMMIT;
-    PERFORM log_performance('update-providers-view', CURRENT_TIMESTAMP);
-    ----------------------------------------
-    RAISE NOTICE 'REFRESHING parameters_view_cached';
-    REFRESH MATERIALIZED VIEW parameters_view_cached;
-    COMMIT;
-    PERFORM log_performance('update-parameters-view', CURRENT_TIMESTAMP);
+    IF use_concurrently THEN
+        concurrent_clause := 'CONCURRENTLY ';
+    END IF;
+
+    FOREACH view_name IN ARRAY views LOOP
+        start_ts := clock_timestamp();
+        RAISE NOTICE 'REFRESHING %', view_name;
+        EXECUTE format('REFRESH MATERIALIZED VIEW %s%I', concurrent_clause, view_name);
+        PERFORM log_performance('update-' || view_name, start_ts);
+        COMMIT;
+    END LOOP;
 END;
-$$ LANGUAGE plpgsql;
+$$;
 
 
 CREATE OR REPLACE PROCEDURE update_daily_cached_tables() AS $$
