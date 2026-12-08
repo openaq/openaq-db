@@ -38,7 +38,7 @@ SELECT cron.schedule_in_database(
 SELECT cron.schedule_in_database(
   'rollup-hourly-data-latest'
   , '15 * * * *'
-  , $$CALL update_hourly_data_latest(10)$$
+  , $$CALL update_hourly_data(10)$$ -- function was renamed
   , 'openaq'
   );
 
