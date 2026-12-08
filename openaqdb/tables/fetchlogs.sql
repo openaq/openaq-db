@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS fetchlogs(
     jobs int default 0,
     inserted int default 0,
     records int default 0,
+    rejected int default 0,
     batch_uuid text,
     first_recorded_datetime timestamptz,
     last_recorded_datetime timestamptz,
@@ -94,6 +95,8 @@ CREATE TABLE IF NOT EXISTS fetcher_responses (
 CREATE OR REPLACE FUNCTION fetcher_source_summary(st timestamptz, et timestamptz DEFAULT now()) RETURNS TABLE (
    source_name text
   , n int
+  , last_run timestamptz
+  , last_successfull timestamptz
   , zeros int
   , pct_success double precision
   , min double precision
@@ -110,22 +113,26 @@ CREATE OR REPLACE FUNCTION fetcher_source_summary(st timestamptz, et timestamptz
 WITH fetcher_agg AS (
 SELECT source_name
   , COUNT(1) as n
+  , MAX(datetime) as last_run
+  , MAX(datetime) FILTER (WHERE records > 0) as last_successfull
   , SUM((records=0)::int) AS zeros
-  , MIN(records) as min
-  , PERCENTILE_CONT(0.02) WITHIN GROUP(ORDER BY records) as p02
-  , PERCENTILE_CONT(0.25) WITHIN GROUP(ORDER BY records) as p25
-  , PERCENTILE_CONT(0.5) WITHIN GROUP(ORDER BY records) as p50
-  , AVG(records) as avg
-  , STDDEV(records) as sd
-  , PERCENTILE_CONT(0.75) WITHIN GROUP(ORDER BY records) as p75
-  , PERCENTILE_CONT(0.98) WITHIN GROUP(ORDER BY records) as p98
-  , MAX(records) as max
+  , MIN(records) FILTER (WHERE records > 0) as min
+  , PERCENTILE_CONT(0.02) WITHIN GROUP(ORDER BY records) FILTER (WHERE records > 0) as p02
+  , PERCENTILE_CONT(0.25) WITHIN GROUP(ORDER BY records) FILTER (WHERE records > 0) as p25
+  , PERCENTILE_CONT(0.5) WITHIN GROUP(ORDER BY records) FILTER (WHERE records > 0) as p50
+  , AVG(records) FILTER (WHERE records > 0) as avg
+  , STDDEV(records) FILTER (WHERE records > 0) as sd
+  , PERCENTILE_CONT(0.75) WITHIN GROUP(ORDER BY records) FILTER (WHERE records > 0) as p75
+  , PERCENTILE_CONT(0.98) WITHIN GROUP(ORDER BY records) FILTER (WHERE records > 0) as p98
+  , MAX(records) FILTER (WHERE records > 0) as max
   FROM fetcher_responses
   WHERE datetime > st
   AND datetime < et
   GROUP BY source_name)
   SELECT source_name
   , n
+  , last_run
+  , last_successfull
   , zeros
   , CASE WHEN zeros = 0 THEN 100 ELSE ROUND(((1-(zeros::numeric/n::numeric)) * 100.0),1) END as pct_success
   , min

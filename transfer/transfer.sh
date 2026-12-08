@@ -20,6 +20,7 @@ DEFAULT_TABLES=(
     instruments
     sensor_systems
     sensors
+    sensors_rollup
 )
 
 usage() {
@@ -174,23 +175,40 @@ confirm_truncate() {
     [[ "$ans" == "y" ]] || exit 1
 }
 
+
 reset_sequences() {
-    echo
-    echo "Resetting sequences..."
+    echo "\nResetting sequences..."
     for t in "${TABLES[@]}"; do
-        psql "$LOCAL_URI" -tA -v ON_ERROR_STOP=1 -c "
-            SELECT setval(
-                pg_get_serial_sequence('public.${t}', a.attname),
-                COALESCE((SELECT MAX(${t}_id) FROM public.${t}), 1),
-                true
-            )
-            FROM pg_attribute a
-            WHERE a.attrelid = 'public.${t}'::regclass
-              AND pg_get_serial_sequence('public.${t}', a.attname) IS NOT NULL
-            LIMIT 1;
-        " >/dev/null || echo "  (no sequence for ${t})"
+        psql "$LOCAL_URI" -tA -v ON_ERROR_STOP=1 <<SQL || echo "  (no sequence for ${t})"
+DO \$\$
+DECLARE
+    seq   text;
+    col   text;
+    maxv  bigint;
+BEGIN
+    SELECT pg_get_serial_sequence('public.${t}', a.attname), a.attname
+      INTO seq, col
+      FROM pg_index i
+      JOIN pg_attribute a
+        ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+     WHERE i.indrelid = 'public.${t}'::regclass
+       AND i.indisprimary
+       AND pg_get_serial_sequence('public.${t}', a.attname) IS NOT NULL
+     LIMIT 1;
+
+    IF seq IS NULL THEN
+        RAISE NOTICE 'no sequence for %', '${t}';
+        RETURN;
+    END IF;
+
+    EXECUTE format('SELECT COALESCE(MAX(%I), 1) FROM public.%I', col, '${t}')
+      INTO maxv;
+    PERFORM setval(seq, maxv, true);
+END\$\$;
+SQL
     done
 }
+
 
 # ---------------------------------------------------------------------------
 # Actions
@@ -308,12 +326,16 @@ do_load() {
                 -f "$sql_file"
         else
             echo "  ${src} -> public.${t}  (generic COPY, no SQL file)"
-            read_from "$src" | gunzip | psql "$LOCAL_URI" \
-                --single-transaction \
-                -v ON_ERROR_STOP=1 \
-                -c "CREATE TEMP TABLE stage_${t} (LIKE public.${t} INCLUDING DEFAULTS);" \
-                -c "\COPY stage_${t} FROM STDIN WITH (FORMAT CSV, HEADER)" \
-                -c "INSERT INTO public.${t} SELECT * FROM stage_${t};"
+            tmp=$(mktemp)
+            read_from "$src" | gunzip > "$tmp"
+            header=$(head -n1 "$tmp")
+            psql "$LOCAL_URI" \
+                 --single-transaction \
+                 -v ON_ERROR_STOP=1 \
+                 -c "CREATE TEMP TABLE stage_${t} (LIKE public.${t} INCLUDING DEFAULTS);" \
+                 -c "\COPY stage_${t}(${header}) FROM '${tmp}' WITH (FORMAT CSV, HEADER)" \
+                 -c "INSERT INTO public.${t} (${header}) OVERRIDING SYSTEM VALUE SELECT ${header} FROM stage_${t};"
+            rm -f "$tmp"
         fi
     done
 

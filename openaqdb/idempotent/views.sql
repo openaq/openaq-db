@@ -882,4 +882,13 @@ RETURNS TABLE (
       FROM after_change a
       JOIN before_change b USING (endpoint)
       ORDER BY diff_timing ASC;
-  $$
+  $$;
+
+
+
+  CREATE OR REPLACE VIEW rejects_summary AS
+  SELECT tbl as reason
+  , COUNT(1) as n
+  FROM rejects
+  GROUP BY tbl
+  ORDER BY n DESC;
