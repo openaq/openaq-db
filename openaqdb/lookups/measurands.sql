@@ -223,9 +223,9 @@ UPDATE measurands SET lower_limit = -130, upper_limit = 140   WHERE measurand = 
 UPDATE measurands SET lower_limit = 0,    upper_limit = 100   WHERE measurand IN ('rh', 'relativehumidity', 'humidity');
 UPDATE measurands SET lower_limit = 0,    upper_limit = 360   WHERE measurand = 'wind_direction';
 UPDATE measurands SET lower_limit = 0,    upper_limit = 115   WHERE measurand = 'wind_speed';
--- lower limit ever recorded was 870 and upper is 1013.25
-UPDATE measurands SET lower_limit = 850,  upper_limit = 1085  WHERE measurand = 'pressure' AND units = 'hpa';
-UPDATE measurands SET lower_limit = 850,  upper_limit = 1085  WHERE measurand = 'pressure' AND units = 'mb';
+-- Station air pressure. Mexico City ~ 780mb
+UPDATE measurands SET lower_limit = 475,  upper_limit = 1085  WHERE measurand = 'pressure' AND units = 'hpa';
+UPDATE measurands SET lower_limit = 475,  upper_limit = 1085  WHERE measurand = 'pressure' AND units = 'mb';
 
 -- CO2 (umol/mol — effectively same scale as ppm)
 UPDATE measurands SET lower_limit = 0, upper_limit = 5000 WHERE measurand = 'co2' AND units = 'umol/mol';
